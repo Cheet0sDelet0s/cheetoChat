@@ -15,6 +15,8 @@ increq_username = ""
 increq_message = ""
 increq_ip = ""
 
+debug = False
+
 commands = [
     "/help",
     "/tellraw",
@@ -22,7 +24,9 @@ commands = [
     "/acceptreq",
     "/declinereq",
     "/reqdetails",
-    "/getpassword"
+    "/getpassword",
+    "/whisper",
+    "/debug"
 ]
 
 def _derive_keys(password: str, salt: bytes) -> Tuple[bytes, bytes]:
@@ -103,8 +107,8 @@ def get_local_ip():
         s.close()
     return ip
 
-def listen(sock, my_ip, private_mode, server_name, server_pass, debug, username):
-    global increq_message, increq_username, increq_ip
+def listen(sock, my_ip, private_mode, server_name, server_pass, username):
+    global increq_message, increq_username, increq_ip, debug
     """Continuously listens for incoming UDP broadcasts."""
     while True:
         ALLOW_LOCAL_MESSAGES = True
@@ -168,8 +172,19 @@ def listen(sock, my_ip, private_mode, server_name, server_pass, debug, username)
                             print("recieved a non priv server message!")
                 else:
                     msg = data.decode('utf-8')
-                    if not msg.startswith("SRVPING/"):
-                        print(f"\r{msg}\n> ", end="", flush=True)
+                    if msg.startswith("WHISPER/"):
+                        msg = msg.replace("WHISPER/", "")
+                        decoded = ""
+                        try:
+                            decoded = decrypt_with_password(msg, username)
+                            whisp_data = decoded.split("/")
+                            print(f"-- WHISPER from {whisp_data[0]}: '{whisp_data[1]}'")
+                        except ValueError:
+                            if debug:
+                                print("recieved a whisper that wasn't for you.")
+                        
+                    elif msg.startswith("PUBCHAT/"):
+                        print(f"\r{msg.replace("PUBCHAT/", "")}\n> ", end="", flush=True)
         except Exception:
             break
 
@@ -181,12 +196,18 @@ def private_ping(sock, server_name, server_checksum):
         payload = msg.encode('utf-8')
         sock.sendto(payload, (BROADCAST_IP, PORT))
 
-
 def main():
-    global increq_message, increq_username, increq_ip
+    global increq_message, increq_username, increq_ip, debug
     my_ip = get_local_ip()
 
-    username = input("Enter your display name: ").strip() or my_ip
+    valid = False
+    username = ""
+    while not valid:
+        username = input("enter your username: ").strip() or my_ip
+        if "/" in username:
+            print("your username cannot contain /.")
+        else:
+            valid = True
 
     # Create a UDP socket with address reuse and broadcast enabled
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -195,7 +216,6 @@ def main():
     sock.bind(('0.0.0.0', PORT))
 
     private_mode = False
-    debug = False
     server_name = ""
     server_pass = ""
     server_checksum = ""
@@ -278,7 +298,7 @@ def main():
                     # check if user wants to request the password
                     print("would you like to request the password from the servers' users?")
                     print("type 'no' if you do not, otherwise type a message to go with your request.")
-                    req_message = input("> ")
+                    req_message = input("> ").replace("/", "")
                     if req_message != "no" and req_message != None:
 
                         # send password request
@@ -349,7 +369,7 @@ def main():
             print(f"server {num} doesn't exist!")
 
     # Start background listener thread
-    listener_thread = threading.Thread(target=listen, args=(sock, my_ip, private_mode, server_name, server_pass, debug, username), daemon=True)
+    listener_thread = threading.Thread(target=listen, args=(sock, my_ip, private_mode, server_name, server_pass, username), daemon=True)
     listener_thread.start()
 
     if private_mode:
@@ -396,7 +416,7 @@ def main():
                         encrypted_password = encrypt_with_password(server_pass, f"{increq_username}{increq_message}")
                         msg = f"PSWDRP/{increq_username}/{encrypted_password}"
                         payload = msg.encode('utf-8')
-                        sock.sendto(payload, (BROADCAST_IP, PORT))
+                        sock.sendto(payload, (increq_ip, PORT))
                     else:
                         print("no request to accept!")
 
@@ -415,13 +435,34 @@ def main():
                     time.sleep(3)
                     print(f"password: {server_pass}\n")
 
+                elif msg.startswith("/whisper"):
+                    msg = msg.replace("/whisper ", "")
+                    whisp_target = input("whisper target? ")
+                    valid_whisper = False
+                    whisp_msg = ""
+                    while not valid_whisper:
+                        whisp_msg = input("whisper message? ")
+                        if "/" in whisp_msg:
+                            print("your whisper cannot contain any /s.")
+                        else:
+                            valid_whisper = True
+                    encrypted = encrypt_with_password(f"{username}/{whisp_msg}", whisp_target)
+                    msg = f"WHISPER/{encrypted}"
+
+                    payload = msg.encode('utf-8')
+                    sock.sendto(payload, (BROADCAST_IP, PORT))
+
+                elif msg.startswith("/debug"):
+                    debug = not debug
+                    print(f"debug is now {str(debug)}")
+
                 else:
                     if private_mode:
                         msg = server_name + encrypt_with_password(f"[{username}]: {msg}", server_pass)
                         payload = msg.encode('utf-8')
                         sock.sendto(payload, (BROADCAST_IP, PORT))
                     else:
-                        payload = f"[{username}]: {msg}".encode('utf-8')
+                        payload = f"PUBCHAT/[{username}]: {msg}".encode('utf-8')
                         sock.sendto(payload, (BROADCAST_IP, PORT))
     except KeyboardInterrupt:
         print("\nexiting chat...")
