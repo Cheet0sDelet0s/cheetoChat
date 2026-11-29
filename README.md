@@ -8,6 +8,27 @@ this is a silly project, do not use for stuff that needs to actually be encrypte
 run the file:<br>
 `python cheetoChat.py`
 
+### extending GUI slash commands
+
+The GUI's `PeerChatGUI.command_registry` starts empty. Register commands there
+with a handler that accepts a list of parsed arguments:
+
+```python
+gui.command_registry.register(
+    "command-name",
+    handler,
+    description="Short description",
+    usage="/command-name [arguments]",
+)
+```
+
+Command arguments are parsed with shell-style quoting, so quoted text is passed
+as one argument. Registered command metadata is available through
+`gui.command_registry.commands` for extensions that want to list commands.
+Unregistered slash commands show an error; messages without a leading slash
+continue to be sent as chat messages. No example commands are registered by
+default.
+
 ### how servers work
 
 when the program refers to "servers", it actually just means a group of clients that have agreed to encrypt their messages with a specified key. <br>
