@@ -184,7 +184,8 @@ def listen(sock, my_ip, private_mode, server_name, server_pass, username):
                                 print("recieved a whisper that wasn't for you.")
                         
                     elif msg.startswith("PUBCHAT/"):
-                        print(f"\r{msg.replace("PUBCHAT/", "")}\n> ", end="", flush=True)
+                        msg = msg.replace("PUBCHAT/", "")
+                        print(f"\r{msg}\n> ", end="", flush=True)
         except Exception:
             break
 
